@@ -1,3 +1,4 @@
+local TungTungSahurScript = [=[
 -- Script tạo GUI, Khung chữ nhật, Nhãn Tên/Khoảng cách, Giới hạn Studs & Fix Lag cho Roblox Studio
 -- Tác giả: @chimxanh.jr
 
@@ -472,3 +473,4 @@ task.spawn(function()
 		end
 	end
 end)
+]=]
