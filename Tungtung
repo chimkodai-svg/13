@@ -1,0 +1,474 @@
+-- Script tạo GUI, Khung chữ nhật, Nhãn Tên/Khoảng cách, Giới hạn Studs & Fix Lag cho Roblox Studio
+-- Tác giả: @chimxanh.jr
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- 1. TỰ ĐỘNG TẮT / XÓA CÁI CŨ KHI CHẠY LẠI SCRIPT
+local oldGui = PlayerGui:FindFirstChild("TungTungSahurGUI")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local oldBoxes = PlayerGui:FindFirstChild("TungTungSahurBoxes")
+if oldBoxes then
+	oldBoxes:Destroy()
+end
+
+for _, desc in ipairs(workspace:GetDescendants()) do
+	if desc.Name == "TungTungTag" and desc:IsA("BillboardGui") then
+		desc:Destroy()
+	end
+end
+
+-- Trạng thái tính năng
+local playerBoxEnabled = false
+local itemBoxEnabled = false
+local fixLagEnabled = false
+local isMinimized = false
+local maxDistanceStuds = 300 -- 0 = không giới hạn
+
+local BoxFolder = Instance.new("Folder")
+BoxFolder.Name = "TungTungSahurBoxes"
+BoxFolder.Parent = PlayerGui
+
+-- Lưu trạng thái gốc để khôi phục nếu tắt Fix Lag
+local savedEffects = {} -- { obj = Instance, oldEnabled = boolean }
+local savedMaterials = {} -- { part = BasePart, oldMaterial = Enum.Material }
+
+-- Danh sách các đối tượng đang theo dõi:
+-- { boxes = {SelectionBox}, gui = BillboardGui, label = TextLabel, title = string, targetPart = BasePart, tagType = "player"|"item" }
+local trackedTargets = {}
+
+-- 2. KHỞI TẠO GIAO DIỆN (GUI) PHONG CÁCH TUNG TUNG SAHUR
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TungTungSahurGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 275, 0, 330)
+MainFrame.Position = UDim2.new(0.5, -137, 0.22, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(139, 90, 43)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = MainFrame
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(222, 184, 135)
+UIStroke.Thickness = 2
+UIStroke.Parent = MainFrame
+
+local Header = Instance.new("Frame")
+Header.Name = "Header"
+Header.Size = UDim2.new(1, 0, 0, 40)
+Header.BackgroundColor3 = Color3.fromRGB(92, 58, 33)
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -45, 1, 0)
+Title.Position = UDim2.new(0, 10, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "🪵 TUNG TUNG SAHUR HUB"
+Title.TextColor3 = Color3.fromRGB(255, 235, 205)
+Title.TextSize = 14
+Title.Font = Enum.Font.FredokaOne
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local ToggleMinBtn = Instance.new("TextButton")
+ToggleMinBtn.Size = UDim2.new(0, 30, 0, 30)
+ToggleMinBtn.Position = UDim2.new(1, -35, 0, 5)
+ToggleMinBtn.BackgroundColor3 = Color3.fromRGB(210, 140, 70)
+ToggleMinBtn.Text = "-"
+ToggleMinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleMinBtn.TextSize = 18
+ToggleMinBtn.Font = Enum.Font.FredokaOne
+ToggleMinBtn.Parent = Header
+
+local MinBtnCorner = Instance.new("UICorner")
+MinBtnCorner.CornerRadius = UDim.new(0, 6)
+MinBtnCorner.Parent = ToggleMinBtn
+
+local ContentFrame = Instance.new("Frame")
+ContentFrame.Name = "Content"
+ContentFrame.Size = UDim2.new(1, 0, 1, -40)
+ContentFrame.Position = UDim2.new(0, 0, 0, 40)
+ContentFrame.BackgroundTransparency = 1
+ContentFrame.Parent = MainFrame
+
+local function createButton(text, yPos)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.88, 0, 0, 34)
+	btn.Position = UDim2.new(0.06, 0, yPos, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 13
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = ContentFrame
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = btn
+	return btn
+end
+
+local PlayerBoxBtn = createButton("Khung Nhân Vật: TẮT", 0.03)
+local ItemBoxBtn = createButton("Khung Vật Phẩm: TẮT", 0.17)
+local BothBoxBtn = createButton("Bật/Tắt Cả Hai: TẮT", 0.31)
+local FixLagBtn = createButton("Fix Lag (Tối Ưu FPS): TẮT", 0.45)
+
+-- Khu vực cài đặt giới hạn khoảng cách (studs)
+local DistRow = Instance.new("Frame")
+DistRow.Size = UDim2.new(0.88, 0, 0, 36)
+DistRow.Position = UDim2.new(0.06, 0, 0.60, 0)
+DistRow.BackgroundColor3 = Color3.fromRGB(105, 67, 36)
+DistRow.BorderSizePixel = 0
+DistRow.Parent = ContentFrame
+
+local DistRowCorner = Instance.new("UICorner")
+DistRowCorner.CornerRadius = UDim.new(0, 8)
+DistRowCorner.Parent = DistRow
+
+local DistLabel = Instance.new("TextLabel")
+DistLabel.Size = UDim2.new(0.56, -8, 1, 0)
+DistLabel.Position = UDim2.new(0, 8, 0, 0)
+DistLabel.BackgroundTransparency = 1
+DistLabel.Text = "Giới hạn (studs):"
+DistLabel.TextColor3 = Color3.fromRGB(255, 235, 205)
+DistLabel.TextSize = 12
+DistLabel.Font = Enum.Font.GothamBold
+DistLabel.TextXAlignment = Enum.TextXAlignment.Left
+DistLabel.Parent = DistRow
+
+local DistBox = Instance.new("TextBox")
+DistBox.Size = UDim2.new(0.4, -6, 0.72, 0)
+DistBox.Position = UDim2.new(0.58, 0, 0.14, 0)
+DistBox.BackgroundColor3 = Color3.fromRGB(255, 248, 235)
+DistBox.Text = tostring(maxDistanceStuds)
+DistBox.PlaceholderText = "0 = Vô hạn"
+DistBox.TextColor3 = Color3.fromRGB(60, 35, 15)
+DistBox.TextSize = 12
+DistBox.Font = Enum.Font.GothamBold
+DistBox.ClearTextOnFocus = false
+DistBox.Parent = DistRow
+
+local DistBoxCorner = Instance.new("UICorner")
+DistBoxCorner.CornerRadius = UDim.new(0, 6)
+DistBoxCorner.Parent = DistBox
+
+DistBox.FocusLost:Connect(function()
+	local num = tonumber(DistBox.Text)
+	if num and num >= 0 then
+		maxDistanceStuds = math.floor(num)
+		DistBox.Text = tostring(maxDistanceStuds)
+	else
+		maxDistanceStuds = 0
+		DistBox.Text = "0"
+	end
+end)
+
+local AuthorLabel = Instance.new("TextLabel")
+AuthorLabel.Size = UDim2.new(1, 0, 0, 22)
+AuthorLabel.Position = UDim2.new(0, 0, 1, -24)
+AuthorLabel.BackgroundTransparency = 1
+AuthorLabel.Text = "Tác giả: @chimxanh.jr"
+AuthorLabel.TextColor3 = Color3.fromRGB(255, 228, 181)
+AuthorLabel.TextSize = 12
+AuthorLabel.Font = Enum.Font.GothamSemibold
+AuthorLabel.Parent = ContentFrame
+
+-- 3. THU GỌN / MỞ RỘNG MENU
+ToggleMinBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	if isMinimized then
+		ContentFrame.Visible = false
+		MainFrame:TweenSize(UDim2.new(0, 275, 0, 40), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
+		ToggleMinBtn.Text = "+"
+	else
+		MainFrame:TweenSize(UDim2.new(0, 275, 0, 330), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
+		task.wait(0.15)
+		ContentFrame.Visible = true
+		ToggleMinBtn.Text = "-"
+	end
+end)
+
+-- 4. KHUNG CHỮ NHẬT & NHÃN TÊN + KHOẢNG CÁCH (STUDS)
+local function createRectBox(adornee, name, color)
+	local box = Instance.new("SelectionBox")
+	box.Name = name
+	box.Adornee = adornee
+	box.Color3 = color
+	box.SurfaceColor3 = color
+	box.LineThickness = 0.04
+	box.SurfaceTransparency = 0.85
+	box.Parent = BoxFolder
+	return box
+end
+
+local function createNameTag(adorneePart, titleText, textColor)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "TungTungTag"
+	billboard.Adornee = adorneePart
+	billboard.Size = UDim2.new(0, 165, 0, 38)
+	billboard.StudsOffset = Vector3.new(0, 2.8, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = BoxFolder
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.TextColor3 = textColor
+	label.TextStrokeTransparency = 0.2
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextSize = 13
+	label.Font = Enum.Font.GothamBold
+	label.Text = titleText .. "\n0 studs"
+	label.Parent = billboard
+
+	return billboard, label
+end
+
+local function clearTargetsByType(tagType)
+	for i = #trackedTargets, 1, -1 do
+		local entry = trackedTargets[i]
+		if entry.tagType == tagType then
+			for _, box in ipairs(entry.boxes) do
+				if box then
+					box:Destroy()
+				end
+			end
+			if entry.gui then
+				entry.gui:Destroy()
+			end
+			table.remove(trackedTargets, i)
+		end
+	end
+end
+
+local function refreshPlayerBoxes()
+	clearTargetsByType("player")
+	if not playerBoxEnabled then return end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and player.Character then
+			local anchorPart = player.Character:FindFirstChild("Head")
+				or player.Character:FindFirstChild("HumanoidRootPart")
+				or player.Character:FindFirstChildWhichIsA("BasePart")
+
+			local boxes = {}
+			for _, part in ipairs(player.Character:GetDescendants()) do
+				if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+					table.insert(boxes, createRectBox(part, "PBox_" .. player.UserId, Color3.fromRGB(255, 170, 0)))
+				end
+			end
+
+			if anchorPart then
+				local titleText = player.DisplayName .. " (@" .. player.Name .. ")"
+				local gui, label = createNameTag(anchorPart, titleText, Color3.fromRGB(255, 200, 70))
+				table.insert(trackedTargets, {
+					boxes = boxes,
+					gui = gui,
+					label = label,
+					title = titleText,
+					targetPart = anchorPart,
+					tagType = "player"
+				})
+			end
+		end
+	end
+end
+
+local function refreshItemBoxes()
+	clearTargetsByType("item")
+	if not itemBoxEnabled then return end
+
+	local idx = 0
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Tool") and not Players:GetPlayerFromCharacter(obj.Parent) then
+			idx += 1
+			local anchorPart = obj:FindFirstChild("Handle")
+			local boxes = {}
+
+			for _, part in ipairs(obj:GetDescendants()) do
+				if part:IsA("BasePart") then
+					if not anchorPart then
+						anchorPart = part
+					end
+					table.insert(boxes, createRectBox(part, "IBox_" .. idx, Color3.fromRGB(0, 255, 127)))
+				end
+			end
+
+			if anchorPart then
+				local gui, label = createNameTag(anchorPart, obj.Name, Color3.fromRGB(110, 255, 170))
+				table.insert(trackedTargets, {
+					boxes = boxes,
+					gui = gui,
+					label = label,
+					title = obj.Name,
+					targetPart = anchorPart,
+					tagType = "item"
+				})
+			end
+		end
+	end
+end
+
+-- 5. TÍNH NĂNG FIX LAG (GIẢM HIỆU ỨNG & VẬT LIỆU PHỨC TẠP PHÍA CLIENT)
+local function applyFixLag(enable)
+	if enable then
+		savedEffects = {}
+		savedMaterials = {}
+
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			if desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") then
+				table.insert(savedEffects, { obj = desc, oldEnabled = desc.Enabled })
+				desc.Enabled = false
+			elseif desc:IsA("BasePart") and not Players:GetPlayerFromCharacter(desc.Parent) then
+				if desc.Material ~= Enum.Material.SmoothPlastic then
+					table.insert(savedMaterials, { part = desc, oldMaterial = desc.Material })
+					desc.Material = Enum.Material.SmoothPlastic
+				end
+			end
+		end
+	else
+		for _, item in ipairs(savedEffects) do
+			if item.obj and item.obj.Parent then
+				item.obj.Enabled = item.oldEnabled
+			end
+		end
+		for _, item in ipairs(savedMaterials) do
+			if item.part and item.part.Parent then
+				item.part.Material = item.oldMaterial
+			end
+		end
+		savedEffects = {}
+		savedMaterials = {}
+	end
+end
+
+-- Đồng bộ trạng thái nút
+local function updateButtonStates()
+	if playerBoxEnabled then
+		PlayerBoxBtn.Text = "Khung Nhân Vật: BẬT"
+		PlayerBoxBtn.BackgroundColor3 = Color3.fromRGB(60, 170, 80)
+	else
+		PlayerBoxBtn.Text = "Khung Nhân Vật: TẮT"
+		PlayerBoxBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+	end
+
+	if itemBoxEnabled then
+		ItemBoxBtn.Text = "Khung Vật Phẩm: BẬT"
+		ItemBoxBtn.BackgroundColor3 = Color3.fromRGB(60, 170, 80)
+	else
+		ItemBoxBtn.Text = "Khung Vật Phẩm: TẮT"
+		ItemBoxBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+	end
+
+	if playerBoxEnabled and itemBoxEnabled then
+		BothBoxBtn.Text = "Bật/Tắt Cả Hai: ĐANG BẬT"
+		BothBoxBtn.BackgroundColor3 = Color3.fromRGB(45, 145, 215)
+	else
+		BothBoxBtn.Text = "Bật/Tắt Cả Hai: TẮT"
+		BothBoxBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+	end
+
+	if fixLagEnabled then
+		FixLagBtn.Text = "Fix Lag (Tối Ưu FPS): BẬT"
+		FixLagBtn.BackgroundColor3 = Color3.fromRGB(60, 170, 80)
+	else
+		FixLagBtn.Text = "Fix Lag (Tối Ưu FPS): TẮT"
+		FixLagBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+	end
+
+	refreshPlayerBoxes()
+	refreshItemBoxes()
+end
+
+PlayerBoxBtn.MouseButton1Click:Connect(function()
+	playerBoxEnabled = not playerBoxEnabled
+	updateButtonStates()
+end)
+
+ItemBoxBtn.MouseButton1Click:Connect(function()
+	itemBoxEnabled = not itemBoxEnabled
+	updateButtonStates()
+end)
+
+BothBoxBtn.MouseButton1Click:Connect(function()
+	local turnOn = not (playerBoxEnabled and itemBoxEnabled)
+	playerBoxEnabled = turnOn
+	itemBoxEnabled = turnOn
+	updateButtonStates()
+end)
+
+FixLagBtn.MouseButton1Click:Connect(function()
+	fixLagEnabled = not fixLagEnabled
+	applyFixLag(fixLagEnabled)
+	updateButtonStates()
+end)
+
+-- Cập nhật khoảng cách (studs) và áp dụng giới hạn tối đa theo thời gian thực
+RunService.RenderStepped:Connect(function()
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Head"))
+	if not myRoot then return end
+
+	for i = #trackedTargets, 1, -1 do
+		local entry = trackedTargets[i]
+		if entry.targetPart and entry.targetPart.Parent then
+			local dist = math.floor((entry.targetPart.Position - myRoot.Position).Magnitude)
+			local withinLimit = (maxDistanceStuds == 0) or (dist <= maxDistanceStuds)
+
+			for _, box in ipairs(entry.boxes) do
+				if box then
+					box.Visible = withinLimit
+				end
+			end
+
+			if entry.gui then
+				entry.gui.Enabled = withinLimit
+			end
+
+			if withinLimit and entry.label then
+				entry.label.Text = string.format("%s\n%d studs", entry.title, dist)
+			end
+		else
+			for _, box in ipairs(entry.boxes) do
+				if box then
+					box:Destroy()
+				end
+			end
+			if entry.gui then
+				entry.gui:Destroy()
+			end
+			table.remove(trackedTargets, i)
+		end
+	end
+end)
+
+-- Quét lại định kỳ cho người chơi hồi sinh hoặc vật phẩm mới sinh ra
+task.spawn(function()
+	while task.wait(1) do
+		if playerBoxEnabled then
+			refreshPlayerBoxes()
+		end
+		if itemBoxEnabled then
+			refreshItemBoxes()
+		end
+	end
+end)
